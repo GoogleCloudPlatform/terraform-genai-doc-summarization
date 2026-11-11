@@ -14,13 +14,13 @@
 # limitations under the License.
 set -e
 
-export PROJECT_ID="velociraptor-16p1-test-15"
-export TF_PLAN_STORAGE_BUCKET="${PROJECT_ID?}-tf"
-export BUCKET_NAME=${TF_PLAN_STORAGE_BUCKET?}-main
-export TERRAFORM_IMAGE="hashicorp/terraform:1.4.6"
-export PREFIX="terraform/${PROJECT_ID?}"
+export PROJECT_ID="${PROJECT_ID:-velociraptor-16p1-test-15}"
+export TF_PLAN_STORAGE_BUCKET="${TF_PLAN_STORAGE_BUCKET:-${PROJECT_ID}-tf}"
+export TERRAFORM_IMAGE="${TERRAFORM_IMAGE:-hashicorp/terraform:1.9}"
+export PREFIX="${PREFIX:-terraform/${PROJECT_ID}}"
 
-DESTROY=
+DESTROY=""
+operands=()
 while (( ${#} > 0 )); do
   case "${1}" in
     ( '--destroy' | '-d' ) DESTROY='-destroy' ;;      # Handles --destroy
@@ -31,28 +31,47 @@ while (( ${#} > 0 )); do
   shift
 done
 
-gcloud config set project "${PROJECT_ID?}"
-gcloud --quiet auth login "$(whoami)@google.com" --no-launch-browser
+gcloud config set project "${PROJECT_ID}"
+if [[ -n "${GCLOUD_AUTH_ACCOUNT:-}" ]]; then
+  gcloud --quiet auth login "${GCLOUD_AUTH_ACCOUNT}" --no-launch-browser
+fi
 gcloud services enable cloudresourcemanager.googleapis.com
 
-sudo docker run \
+# Pass the short-lived OAuth token via an inherited environment variable Name
+# (-e GOOGLE_OAUTH_ACCESS_TOKEN) rather than CLI arguments so the token never
+# appears in process command-line listings.
+GOOGLE_OAUTH_ACCESS_TOKEN="$(gcloud auth print-access-token)"
+export GOOGLE_OAUTH_ACCESS_TOKEN
+trap 'unset GOOGLE_OAUTH_ACCESS_TOKEN' EXIT
+
+sudo --preserve-env=GOOGLE_OAUTH_ACCESS_TOKEN docker run \
+  --rm \
   -w /app \
   -v "$(pwd)":/app \
-  "${TERRAFORM_IMAGE?}" \
+  -e GOOGLE_OAUTH_ACCESS_TOKEN \
+  "${TERRAFORM_IMAGE}" \
   init \
   -upgrade \
   -reconfigure \
-  -backend-config="access_token=$(gcloud auth print-access-token)" \
-  -backend-config="bucket=${TF_PLAN_STORAGE_BUCKET?}" \
-  -backend-config="prefix=${PREFIX?}"
+  -backend-config="bucket=${TF_PLAN_STORAGE_BUCKET}" \
+  -backend-config="prefix=${PREFIX}"
 
-sudo docker run \
+GOOGLE_OAUTH_ACCESS_TOKEN="$(gcloud auth print-access-token)"
+export GOOGLE_OAUTH_ACCESS_TOKEN
+
+apply_args=(
+  apply
+  --auto-approve
+  -var "project_id=${PROJECT_ID}"
+)
+if [[ -n "${DESTROY}" ]]; then
+  apply_args+=( "${DESTROY}" )
+fi
+
+sudo --preserve-env=GOOGLE_OAUTH_ACCESS_TOKEN docker run \
+  --rm \
   -w /app \
   -v "$(pwd)":/app \
-  -e GOOGLE_OAUTH_ACCESS_TOKEN="$(gcloud auth print-access-token)" \
-  "${TERRAFORM_IMAGE?}" \
-  apply \
-  --auto-approve \
-  -var project_id="${PROJECT_ID?}" \
-  -var bucket_name="${BUCKET_NAME?}" \
-  "${DESTROY?}"
+  -e GOOGLE_OAUTH_ACCESS_TOKEN \
+  "${TERRAFORM_IMAGE}" \
+  "${apply_args[@]}"

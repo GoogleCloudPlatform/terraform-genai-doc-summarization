@@ -105,6 +105,8 @@ resource "google_cloudfunctions2_function" "webhook" {
       DOCAI_LOCATION   = google_document_ai_processor.ocr.location
       BQ_DATASET       = google_bigquery_dataset.main.dataset_id
       BQ_TABLE         = google_bigquery_table.main.table_id
+      GEMINI_LOCATION  = "global"
+      GEMINI_MODEL     = "gemini-3.8-flash"
       LOG_EXECUTION_ID = true
     }
   }
@@ -114,9 +116,10 @@ resource "google_project_iam_member" "webhook" {
   project = module.project_services.project_id
   member  = google_service_account.webhook.member
   for_each = toset([
-    "roles/aiplatform.serviceAgent", # https://cloud.google.com/iam/docs/service-agents
-    "roles/bigquery.dataEditor",     # https://cloud.google.com/bigquery/docs/access-control
-    "roles/documentai.apiUser",      # https://cloud.google.com/document-ai/docs/access-control/iam-roles
+    "roles/aiplatform.user",     # https://cloud.google.com/vertex-ai/docs/general/access-control
+    "roles/bigquery.dataEditor", # https://cloud.google.com/bigquery/docs/access-control
+    "roles/documentai.apiUser",  # https://cloud.google.com/document-ai/docs/access-control/iam-roles
+    "roles/storage.objectUser",  # https://cloud.google.com/storage/docs/access-control/iam-roles
   ])
   role = each.key
 }

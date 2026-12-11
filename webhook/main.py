@@ -15,7 +15,7 @@
 import logging
 import os
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import datetime, timezone
 
 import functions_framework
 from cloudevents.http import CloudEvent
@@ -25,6 +25,9 @@ from google.api_core.client_options import ClientOptions
 from google.cloud import documentai
 from google.cloud import bigquery
 from google.cloud import storage  # type: ignore
+
+DEFAULT_GEMINI_LOCATION = "global"
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 
 
 @functions_framework.cloud_event
@@ -48,6 +51,8 @@ def on_cloud_event(event: CloudEvent) -> None:
             output_bucket=os.environ["OUTPUT_BUCKET"],
             bq_dataset=os.environ["BQ_DATASET"],
             bq_table=os.environ["BQ_TABLE"],
+            gemini_location=os.environ.get("GEMINI_LOCATION", DEFAULT_GEMINI_LOCATION),
+            gemini_model=os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
         )
     except Exception as e:
         logging.exception(e, stack_info=True)
@@ -66,7 +71,9 @@ def process_document(
     output_bucket: str,
     bq_dataset: str,
     bq_table: str,
-):
+    gemini_location: str = DEFAULT_GEMINI_LOCATION,
+    gemini_model: str = DEFAULT_GEMINI_MODEL,
+) -> None:
     """Process a new document.
 
     Args:
@@ -82,6 +89,8 @@ def process_document(
         output_bucket: Name of the output bucket.
         bq_dataset: Name of the BigQuery dataset.
         bq_table: Name of the BigQuery table.
+        gemini_location: Vertex AI location for Gemini inference.
+        gemini_model: Gemini model identifier used for summarization.
     """
     doc_path = f"gs://{input_bucket}/{filename}"
     print(f"📖 {event_id}: Getting document text")
@@ -95,20 +104,20 @@ def process_document(
         )
     )
 
-    print(f"📝 {event_id}: Summarizing document")
+    print(f"📝 {event_id}: Summarizing document ({gemini_model} in {gemini_location}, {location})")
     print(f"  - Text length:    {len(doc_text)} characters")
-    client = genai.Client(vertexai=True, project=project, location=location)
+    client = genai.Client(vertexai=True, project=project, location=gemini_location)
     response = client.models.generate_content(
-        model="gemini-2.0-flash",
+        model=gemini_model,
         contents=doc_text,
         config=GenerateContentConfig(
             system_instruction=[
-                "Give me a summary of the following text."
+                "Give me a summary of the following text. "
                 "Use simple language and give examples."
             ]
         ),
     )
-    doc_summary = response.text
+    doc_summary = response.text or ""
     print(doc_summary)
     print(f"  - Summary length: {len(doc_summary)} characters")
 
@@ -216,7 +225,7 @@ def write_to_bigquery(
             {
                 "event_id": event_id,
                 "time_uploaded": time_uploaded,
-                "time_processed": datetime.now(),
+                "time_processed": datetime.now(timezone.utc),
                 "document_path": doc_path,
                 "document_text": doc_text,
                 "document_summary": doc_summary,

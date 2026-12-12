@@ -27,7 +27,7 @@ from google.cloud import bigquery
 from google.cloud import storage  # type: ignore
 
 DEFAULT_GEMINI_LOCATION = "global"
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
 
 
 @functions_framework.cloud_event

@@ -106,7 +106,7 @@ resource "google_cloudfunctions2_function" "webhook" {
       BQ_DATASET       = google_bigquery_dataset.main.dataset_id
       BQ_TABLE         = google_bigquery_table.main.table_id
       GEMINI_LOCATION  = "global"
-      GEMINI_MODEL     = "gemini-3.8-flash"
+      GEMINI_MODEL     = "gemini-4-hydrogen"
       LOG_EXECUTION_ID = true
     }
   }
